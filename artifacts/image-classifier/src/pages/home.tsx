@@ -47,6 +47,7 @@ export default function Home() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-background relative overflow-hidden font-sans text-foreground selection:bg-primary/30">
       {/* Ambient Glows */}
+      <div className="absolute inset-0 bg-[size:40px_40px] bg-[linear-gradient(rgba(255,255,255,0.015)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.015)_1px,transparent_1px)] pointer-events-none" />
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-[radial-gradient(circle_at_center,rgba(6,182,212,0.06)_0%,transparent_60%)] pointer-events-none mix-blend-screen" />
       
       {/* Header Branding */}
@@ -65,7 +66,7 @@ export default function Home() {
       </header>
 
       {/* Main Experience */}
-      <main className="flex-1 flex flex-col items-center justify-center p-6 w-full max-w-6xl mx-auto relative z-10">
+      <main className="flex-1 flex flex-col items-center justify-center p-6 pt-24 lg:pt-6 w-full max-w-6xl mx-auto relative z-10">
         <AnimatePresence mode="wait">
           {state === "idle" && (
             <motion.div
@@ -124,7 +125,7 @@ export default function Home() {
               className="w-full grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-12 items-center"
             >
               {/* Image with bounding box overlay */}
-              <div className="relative w-full aspect-square lg:aspect-auto lg:h-[70vh] rounded-sm overflow-hidden border border-border/50 bg-black/40 shadow-2xl">
+              <div className="relative w-full aspect-square max-h-[50vh] lg:aspect-auto lg:max-h-none lg:h-[70vh] rounded-sm overflow-hidden border border-border/50 bg-black/40 shadow-2xl">
                 <img
                   src={preview}
                   alt="Analyzed image"

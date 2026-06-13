@@ -1,15 +1,36 @@
-import { motion } from "framer-motion";
+import { useEffect } from "react";
+import { motion, useMotionValue, useTransform, animate } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { RotateCcw } from "lucide-react";
-import type { PredictionResult } from "@workspace/api-client-react";
+import type { PredictionResultWithBoxes } from "@/lib/predict";
 
 interface ResultsProps {
-  result: PredictionResult;
+  result: PredictionResultWithBoxes;
   onReset: () => void;
 }
 
 export function Results({ result, onReset }: ResultsProps) {
   const topPredictions = result.topPredictions || [];
+  const detections = result.detections || [];
+  
+  // Class breakdown
+  const classTally = detections.reduce((acc, det) => {
+    acc[det.label] = (acc[det.label] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
+  
+  const breakdownStr = Object.entries(classTally)
+    .map(([label, count]) => `${count}× ${label}`)
+    .join(" · ");
+
+  // Number animation
+  const count = useMotionValue(0);
+  const rounded = useTransform(count, (latest) => latest.toFixed(1));
+
+  useEffect(() => {
+    const controls = animate(count, result.confidence, { duration: 0.8, ease: "easeOut" });
+    return controls.stop;
+  }, [result.confidence, count]);
 
   return (
     <div className="flex flex-col h-full space-y-12">
@@ -21,9 +42,14 @@ export function Results({ result, onReset }: ResultsProps) {
           transition={{ delay: 0.1, duration: 0.6, ease: "easeOut" }}
           className="flex flex-col"
         >
-          <div className="flex items-center gap-3 mb-4">
+          <div className="flex items-center gap-3 mb-2">
             <div className="w-2 h-2 bg-primary rounded-full animate-pulse" />
             <span className="text-xs font-mono text-primary uppercase tracking-[0.2em]">Target Identified</span>
+          </div>
+          
+          <div className="text-xs font-mono text-muted-foreground mb-4">
+            {detections.length === 0 ? "No objects detected" : `${detections.length} objects detected`}
+            {breakdownStr && <span className="block mt-1">{breakdownStr}</span>}
           </div>
           
           <h2 className="text-5xl lg:text-7xl font-bold tracking-tighter text-foreground capitalize mb-2">
@@ -31,11 +57,17 @@ export function Results({ result, onReset }: ResultsProps) {
           </h2>
           
           <div className="flex items-baseline gap-2 mt-4 text-primary">
-            <span className="text-6xl lg:text-8xl font-light tracking-tighter font-mono">
-              {result.confidence.toFixed(1)}
-            </span>
+            <motion.span className="text-6xl lg:text-8xl font-light tracking-tighter font-mono">
+              {rounded}
+            </motion.span>
             <span className="text-2xl font-mono opacity-60">%</span>
           </div>
+          
+          {result.inferenceMs !== undefined && (
+            <div className="mt-2 text-xs font-mono text-muted-foreground">
+              Analyzed in {result.inferenceMs} ms
+            </div>
+          )}
         </motion.div>
       </div>
 

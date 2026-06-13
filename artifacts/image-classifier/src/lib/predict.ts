@@ -11,6 +11,7 @@ export interface Detection {
 
 export interface PredictionResultWithBoxes extends PredictionResult {
   detections?: Detection[];
+  inferenceMs?: number;
 }
 
 export async function uploadImage(file: File): Promise<PredictionResultWithBoxes> {

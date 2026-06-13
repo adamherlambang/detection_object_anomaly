@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startInferenceServer } from "./lib/inference-manager";
 
 const rawPort = process.env["PORT"];
 
@@ -14,6 +15,10 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
+
+// Start the persistent Python inference server in the background.
+// Model loads asynchronously — first inference request will wait up to 180 s.
+startInferenceServer();
 
 app.listen(port, (err) => {
   if (err) {
