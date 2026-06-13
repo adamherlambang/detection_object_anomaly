@@ -1,14 +1,11 @@
 import { useState, useCallback } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { getGetPredictionHistoryQueryKey } from "@workspace/api-client-react";
 import { uploadImage } from "@/lib/predict";
 import type { PredictionResultWithBoxes } from "@/lib/predict";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertCircle, Loader2, Maximize, X } from "lucide-react";
+import { AlertCircle, Maximize, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dropzone } from "@/components/classifier/dropzone";
 import { Results } from "@/components/classifier/results";
-import { History } from "@/components/classifier/history";
 import { BoundingBoxCanvas } from "@/components/classifier/bbox-canvas";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
@@ -20,8 +17,6 @@ export default function Home() {
   const [result, setResult] = useState<PredictionResultWithBoxes | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [imgNaturalSize, setImgNaturalSize] = useState<{ w: number; h: number } | null>(null);
-
-  const queryClient = useQueryClient();
 
   const handleReset = useCallback(() => {
     setState("idle");
@@ -40,7 +35,6 @@ export default function Home() {
       const res = await uploadImage(selectedFile);
       setResult(res);
       setState("success");
-      queryClient.invalidateQueries({ queryKey: getGetPredictionHistoryQueryKey() });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "An error occurred during prediction.";
       setErrorMsg(msg);
@@ -51,143 +45,142 @@ export default function Home() {
   const detections = result?.detections ?? [];
 
   return (
-    <div className="min-h-[100dvh] flex flex-col md:flex-row bg-background">
-      {/* Sidebar */}
-      <div className="w-full md:w-80 lg:w-96 border-b md:border-b-0 md:border-r border-border bg-card/50 flex flex-col h-auto md:h-screen shrink-0 order-2 md:order-1 overflow-hidden">
-        <div className="p-4 border-b border-border bg-card">
-          <h1 className="text-xl font-bold tracking-tight text-primary flex items-center gap-2">
-            <Maximize className="w-5 h-5" />
+    <div className="min-h-[100dvh] flex flex-col bg-background relative overflow-hidden font-sans text-foreground selection:bg-primary/30">
+      {/* Ambient Glows */}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-[radial-gradient(circle_at_center,rgba(6,182,212,0.06)_0%,transparent_60%)] pointer-events-none mix-blend-screen" />
+      
+      {/* Header Branding */}
+      <header className="absolute top-0 left-0 w-full p-8 flex justify-center z-50 pointer-events-none">
+        <motion.div 
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-center"
+        >
+          <h1 className="text-xl font-medium tracking-wide text-foreground flex items-center gap-2 justify-center">
+            <Maximize className="w-4 h-4 text-primary" />
             VisionAI
           </h1>
-          <p className="text-xs text-muted-foreground mt-1 font-mono uppercase tracking-wider">Classification Engine</p>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          <History />
-        </div>
-      </div>
+          <p className="text-[10px] text-primary/70 font-mono uppercase tracking-widest mt-1.5 opacity-80">Classification Engine</p>
+        </motion.div>
+      </header>
 
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col items-center justify-center p-6 md:p-12 order-1 md:order-2 relative overflow-hidden">
-        <div className="w-full max-w-3xl relative z-10 flex flex-col items-center">
+      {/* Main Experience */}
+      <main className="flex-1 flex flex-col items-center justify-center p-6 w-full max-w-6xl mx-auto relative z-10">
+        <AnimatePresence mode="wait">
+          {state === "idle" && (
+            <motion.div
+              key="idle"
+              initial={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 1.05, filter: "blur(4px)" }}
+              transition={{ duration: 0.5, ease: "easeOut" }}
+              className="w-full max-w-2xl"
+            >
+              <Dropzone onFileSelect={handlePredict} />
+            </motion.div>
+          )}
 
-          <AnimatePresence mode="wait">
-            {state === "idle" && (
-              <motion.div
-                key="idle"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                className="w-full"
-              >
-                <div className="mb-8 text-center">
-                  <h2 className="text-3xl font-bold text-foreground mb-3">Initialize Analysis</h2>
-                  <p className="text-muted-foreground max-w-lg mx-auto">
-                    Upload an image to run it through our deep learning model. We support high-resolution JPG, PNG, and WebP formats.
-                  </p>
+          {(state === "uploading" || state === "processing") && preview && (
+            <motion.div
+              key="processing"
+              initial={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 1.05, filter: "blur(4px)" }}
+              transition={{ duration: 0.5, ease: "easeOut" }}
+              className="w-full max-w-3xl flex flex-col items-center"
+            >
+              <div className="relative w-full aspect-[4/3] rounded-sm overflow-hidden border border-primary/20 bg-background shadow-[0_0_50px_rgba(6,182,212,0.1)]">
+                <img src={preview} alt="Preview" className="object-contain w-full h-full opacity-40 brightness-75" />
+                
+                {/* Scanning overlay */}
+                <div className="absolute inset-0 pointer-events-none overflow-hidden">
+                  <div className="w-full h-1 bg-primary/80 shadow-[0_0_15px_rgba(6,182,212,1)] animate-scan" />
+                  <div className="absolute inset-0 bg-[linear-gradient(to_bottom,transparent_0%,rgba(6,182,212,0.1)_50%,transparent_100%)] animate-scan" />
                 </div>
-                <Dropzone onFileSelect={handlePredict} />
-              </motion.div>
-            )}
 
-            {(state === "uploading" || state === "processing") && preview && (
-              <motion.div
-                key="processing"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.05 }}
-                className="w-full flex flex-col items-center"
-              >
-                <div className="relative w-full max-w-md aspect-square rounded-xl overflow-hidden border border-border bg-card shadow-2xl">
-                  <img src={preview} alt="Preview" className="object-contain w-full h-full opacity-50" />
-                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-background/40 backdrop-blur-sm">
-                    <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
-                    <p className="text-lg font-mono text-primary animate-pulse">Analyzing your image...</p>
+                {/* Scanner Brackets */}
+                <div className="absolute top-4 left-4 w-8 h-8 border-t-2 border-l-2 border-primary animate-pulse-bracket" />
+                <div className="absolute top-4 right-4 w-8 h-8 border-t-2 border-r-2 border-primary animate-pulse-bracket" />
+                <div className="absolute bottom-4 left-4 w-8 h-8 border-b-2 border-l-2 border-primary animate-pulse-bracket" />
+                <div className="absolute bottom-4 right-4 w-8 h-8 border-b-2 border-r-2 border-primary animate-pulse-bracket" />
+
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <div className="bg-background/80 backdrop-blur-md px-6 py-3 rounded-full border border-primary/30 flex items-center gap-3 shadow-[0_0_20px_rgba(6,182,212,0.2)]">
+                    <div className="w-2 h-2 rounded-full bg-primary animate-ping" />
+                    <span className="text-sm font-mono text-primary uppercase tracking-widest">Processing</span>
                   </div>
                 </div>
-              </motion.div>
-            )}
+              </div>
+            </motion.div>
+          )}
 
-            {state === "success" && preview && result && (
-              <motion.div
-                key="success"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                className="w-full flex flex-col lg:flex-row gap-8 items-start justify-center"
-              >
-                {/* Image with bounding box overlay */}
-                <div className="w-full lg:w-1/2 flex flex-col">
-                  <div className="relative w-full aspect-square rounded-xl overflow-hidden border border-border bg-card shadow-lg mb-4">
-                    <img
-                      src={preview}
-                      alt="Analyzed image"
-                      className="object-contain w-full h-full"
-                      onLoad={(e) => {
-                        const img = e.currentTarget;
-                        setImgNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
-                      }}
-                    />
-                    {imgNaturalSize && detections.length > 0 && (
-                      <BoundingBoxCanvas
-                        detections={detections}
-                        naturalWidth={imgNaturalSize.w}
-                        naturalHeight={imgNaturalSize.h}
-                      />
-                    )}
-                    <div className="absolute top-3 right-3 z-20">
-                      <Button
-                        variant="secondary"
-                        size="icon"
-                        className="rounded-full shadow-md bg-background/80 hover:bg-background backdrop-blur w-8 h-8"
-                        onClick={handleReset}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                    {/* Detection count badge */}
-                    {detections.length > 0 && (
-                      <div className="absolute bottom-3 left-3 z-20">
-                        <span className="text-xs font-mono bg-background/80 backdrop-blur border border-border text-foreground px-2 py-1 rounded-md">
-                          {detections.length} detection{detections.length !== 1 ? "s" : ""}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Results panel */}
-                <div className="w-full lg:w-1/2">
-                  <Results result={result} onReset={handleReset} />
-                </div>
-              </motion.div>
-            )}
-
-            {state === "error" && (
-              <motion.div
-                key="error"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.05 }}
-                className="w-full max-w-md"
-              >
-                <Alert variant="destructive" className="bg-destructive/10 border-destructive/20 text-destructive-foreground">
-                  <AlertCircle className="h-5 w-5" />
-                  <AlertTitle className="text-lg font-semibold ml-2">Analysis Failed</AlertTitle>
-                  <AlertDescription className="ml-2 mt-2">{errorMsg}</AlertDescription>
-                </Alert>
-                <div className="mt-6 flex justify-center">
-                  <Button onClick={handleReset} variant="outline" className="min-w-[150px]">
-                    Try Again
+          {state === "success" && preview && result && (
+            <motion.div
+              key="success"
+              initial={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 1.05, filter: "blur(4px)" }}
+              transition={{ duration: 0.5, ease: "easeOut" }}
+              className="w-full grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-12 items-center"
+            >
+              {/* Image with bounding box overlay */}
+              <div className="relative w-full aspect-square lg:aspect-auto lg:h-[70vh] rounded-sm overflow-hidden border border-border/50 bg-black/40 shadow-2xl">
+                <img
+                  src={preview}
+                  alt="Analyzed image"
+                  className="object-contain w-full h-full"
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    setImgNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
+                  }}
+                />
+                {imgNaturalSize && detections.length > 0 && (
+                  <BoundingBoxCanvas
+                    detections={detections}
+                    naturalWidth={imgNaturalSize.w}
+                    naturalHeight={imgNaturalSize.h}
+                  />
+                )}
+                <div className="absolute top-4 right-4 z-20">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="rounded-none border-primary/30 bg-background/50 text-primary hover:bg-primary/20 hover:text-primary backdrop-blur-sm transition-colors"
+                    onClick={handleReset}
+                  >
+                    <X className="w-4 h-4" />
                   </Button>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+              </div>
 
-        {/* Background decorative elements */}
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-[128px] pointer-events-none" />
-        <div className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-indigo-500/10 rounded-full blur-[96px] pointer-events-none" />
+              {/* Results panel */}
+              <div className="w-full flex flex-col justify-center h-full">
+                <Results result={result} onReset={handleReset} />
+              </div>
+            </motion.div>
+          )}
+
+          {state === "error" && (
+            <motion.div
+              key="error"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="w-full max-w-md"
+            >
+              <Alert variant="destructive" className="bg-destructive/10 border-destructive/20 text-destructive-foreground">
+                <AlertCircle className="h-5 w-5" />
+                <AlertTitle className="text-lg font-semibold ml-2">Analysis Failed</AlertTitle>
+                <AlertDescription className="ml-2 mt-2">{errorMsg}</AlertDescription>
+              </Alert>
+              <div className="mt-6 flex justify-center">
+                <Button onClick={handleReset} variant="outline" className="min-w-[150px] border-primary/30 text-primary hover:bg-primary/10">
+                  Reset
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
     </div>
   );
