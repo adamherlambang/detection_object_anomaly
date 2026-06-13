@@ -3,13 +3,15 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Image classification API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: prediction
+    description: Image classification operations
 paths:
   /healthz:
     get:
@@ -24,6 +26,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /predict/history:
+    get:
+      operationId: getPredictionHistory
+      tags: [prediction]
+      summary: Get recent prediction history
+      description: Returns the last 20 predictions made
+      responses:
+        "200":
+          description: List of recent predictions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PredictionRecord"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +50,48 @@ components:
           type: string
       required:
         - status
-
+    PredictionResult:
+      type: object
+      required: [label, confidence, success]
+      properties:
+        success:
+          type: boolean
+        label:
+          type: string
+          description: Predicted class label
+        confidence:
+          type: number
+          description: Confidence score as a percentage (0-100)
+        topPredictions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PredictionItem"
+    PredictionItem:
+      type: object
+      required: [label, confidence]
+      properties:
+        label:
+          type: string
+        confidence:
+          type: number
+    PredictionRecord:
+      type: object
+      required: [id, label, confidence, createdAt]
+      properties:
+        id:
+          type: integer
+        label:
+          type: string
+        confidence:
+          type: number
+        createdAt:
+          type: string
+          description: ISO timestamp
+    ErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+        error:
+          type: string
