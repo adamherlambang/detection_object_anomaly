@@ -1,130 +1,141 @@
 #!/usr/bin/env python3
 """
-Image classification inference script.
+YOLOv8 Detection inference — no torchvision, no pi_heif needed.
 Usage: python3 predict.py <image_path>
-Output: JSON with { success, label, confidence, topPredictions }
+Output: JSON { success, label, confidence, topPredictions }
+
+Model output shape: [1, 300, 6] → [x1, y1, x2, y2, confidence, class_id]
+Model was trained with 5 classes:
+  0: Head, 1: Normal Activity, 2: Normal Human,
+  3: Suspicious Activity, 4: Suspicious Human
 """
 
 import sys
 import json
 import os
+import io
+
+# Disable ultralytics auto-install (prevents pi-heif install attempts)
+os.environ["YOLO_AUTOINSTALL"] = "0"
+os.environ.setdefault("YOLO_CONFIG_DIR", "/tmp/ultralytics")
+
+
+def postprocess(detections, names, conf_threshold=0.01):
+    """
+    detections: tensor [300, 6] — each row is [x1,y1,x2,y2, conf, cls_id]
+    Returns top-5 predictions sorted by confidence desc.
+    """
+    # Filter rows with confidence above threshold
+    confs = detections[:, 4]
+    mask = confs > conf_threshold
+    dets = detections[mask]
+
+    if dets.numel() == 0:
+        # Nothing above threshold — return the single highest-confidence detection
+        best_idx = int(confs.argmax().item())
+        best = detections[best_idx]
+        lbl = names.get(int(best[5].item()), f"class_{int(best[5].item())}")
+        return [{"label": lbl, "confidence": round(float(best[4].item()) * 100, 2)}]
+
+    # Aggregate per class: keep the highest confidence detection per class
+    label_best: dict[str, float] = {}
+    for row in dets:
+        cls_id = int(row[5].item())
+        conf = float(row[4].item())
+        lbl = names.get(cls_id, f"class_{cls_id}")
+        if lbl not in label_best or conf > label_best[lbl]:
+            label_best[lbl] = conf
+
+    return sorted(
+        [{"label": lbl, "confidence": round(c * 100, 2)} for lbl, c in label_best.items()],
+        key=lambda x: x["confidence"],
+        reverse=True,
+    )[:5]
+
+
+def image_bytes_to_numpy(img_bytes: bytes, target_size: int = 640):
+    """
+    Convert raw image bytes → float32 numpy [3, H, W] in range [0, 1].
+    MUST be called BEFORE torch.load — ultralytics patches PIL.Image.open on import.
+    """
+    import numpy as np
+    from PIL import Image as _PIL
+
+    img = _PIL.open(io.BytesIO(img_bytes)).convert("RGB")
+    w, h = img.size
+    scale = target_size / max(w, h)
+    nw, nh = int(w * scale), int(h * scale)
+    img = img.resize((nw, nh), resample=_PIL.BILINEAR)
+
+    canvas = _PIL.new("RGB", (target_size, target_size), (114, 114, 114))
+    canvas.paste(img, ((target_size - nw) // 2, (target_size - nh) // 2))
+
+    arr = np.array(canvas, dtype=np.float32) / 255.0
+    return arr.transpose(2, 0, 1)  # [3, H, W]
+
 
 def run_inference(image_path: str) -> dict:
     try:
-        from PIL import Image
-        import torch
+        # ── 1. Validate ───────────────────────────────────────────────────────
+        if not os.path.exists(image_path):
+            return {"success": False, "error": f"Image not found: {image_path}"}
 
-        # Resolve model path relative to workspace root
         script_dir = os.path.dirname(os.path.abspath(__file__))
         workspace_root = os.path.abspath(os.path.join(script_dir, "../../../.."))
         model_path = os.path.join(workspace_root, "attached_assets", "best_1781377599725.pt")
-
         if not os.path.exists(model_path):
-            return {
-                "success": False,
-                "error": f"Model file not found at {model_path}"
-            }
+            return {"success": False, "error": f"Model not found: {model_path}"}
 
-        if not os.path.exists(image_path):
-            return {
-                "success": False,
-                "error": f"Image file not found: {image_path}"
-            }
+        # ── 2. Read image bytes + preprocess (PIL must run BEFORE torch.load) ─
+        with open(image_path, "rb") as f:
+            img_bytes = f.read()
+        if not img_bytes:
+            return {"success": False, "error": "Image file is empty"}
 
-        # Try ultralytics first (YOLOv8 classification models)
-        try:
-            from ultralytics import YOLO
+        img_arr = image_bytes_to_numpy(img_bytes, target_size=640)
 
-            model = YOLO(model_path)
-            img = Image.open(image_path).convert("RGB")
+        # ── 3. Import torch, build tensor, load model ─────────────────────────
+        import torch
 
-            results = model(img, verbose=False)
-            result = results[0]
+        tensor = torch.from_numpy(img_arr).unsqueeze(0)  # [1, 3, 640, 640]
 
-            # Check if it's a classification model
-            if hasattr(result, 'probs') and result.probs is not None:
-                probs = result.probs
-                names = model.names
+        ckpt = torch.load(model_path, map_location="cpu", weights_only=False)
 
-                # Get top-5 predictions
-                top5_indices = probs.top5
-                top5_conf = probs.top5conf.tolist()
+        det_model = (ckpt.get("model") or ckpt.get("ema")) if isinstance(ckpt, dict) else ckpt
+        if det_model is None:
+            return {"success": False, "error": "Could not extract model from checkpoint"}
 
-                top_predictions = []
-                for idx, conf in zip(top5_indices, top5_conf):
-                    label = names[idx] if idx in names else f"class_{idx}"
-                    top_predictions.append({
-                        "label": str(label),
-                        "confidence": round(float(conf) * 100, 2)
-                    })
+        names: dict = getattr(det_model, "names", {}) or {}
+        det_model.eval()
+        det_model = det_model.float()
 
-                top_label = top_predictions[0]["label"] if top_predictions else "unknown"
-                top_conf = top_predictions[0]["confidence"] if top_predictions else 0.0
+        # ── 4. Inference ──────────────────────────────────────────────────────
+        with torch.no_grad():
+            raw = det_model(tensor)
 
-                return {
-                    "success": True,
-                    "label": top_label,
-                    "confidence": top_conf,
-                    "topPredictions": top_predictions
-                }
+        # raw is a tuple: (detections [1,300,6], feature_maps)
+        detections = raw[0] if isinstance(raw, (list, tuple)) else raw
+        detections = detections[0]  # remove batch dim → [300, 6]
 
-        except Exception as yolo_err:
-            # Try loading as a standard PyTorch classification model
-            pass
+        # ── 5. Postprocess ────────────────────────────────────────────────────
+        top_preds = postprocess(detections, names)
 
-        # Fallback: try loading as a standard torchscript / state_dict model
-        try:
-            from torchvision import transforms
-            import torch.nn as nn
+        if not top_preds:
+            return {"success": False, "error": "Model produced no predictions"}
 
-            model = torch.load(model_path, map_location="cpu", weights_only=False)
-            model.eval()
-
-            img = Image.open(image_path).convert("RGB")
-
-            transform = transforms.Compose([
-                transforms.Resize((224, 224)),
-                transforms.ToTensor(),
-                transforms.Normalize(mean=[0.485, 0.456, 0.406],
-                                     std=[0.229, 0.224, 0.225])
-            ])
-
-            tensor = transform(img).unsqueeze(0)
-
-            with torch.no_grad():
-                outputs = model(tensor)
-                probabilities = torch.nn.functional.softmax(outputs[0], dim=0)
-
-            top5 = torch.topk(probabilities, min(5, len(probabilities)))
-            top_predictions = []
-            for conf, idx in zip(top5.values.tolist(), top5.indices.tolist()):
-                top_predictions.append({
-                    "label": f"class_{idx}",
-                    "confidence": round(float(conf) * 100, 2)
-                })
-
-            return {
-                "success": True,
-                "label": top_predictions[0]["label"],
-                "confidence": top_predictions[0]["confidence"],
-                "topPredictions": top_predictions
-            }
-
-        except Exception as pt_err:
-            return {
-                "success": False,
-                "error": f"Failed to run inference: {str(pt_err)}"
-            }
-
-    except ImportError as e:
         return {
-            "success": False,
-            "error": f"Missing dependency: {str(e)}"
+            "success": True,
+            "label": top_preds[0]["label"],
+            "confidence": top_preds[0]["confidence"],
+            "topPredictions": top_preds,
         }
+
     except Exception as e:
+        import traceback
         return {
             "success": False,
-            "error": f"Unexpected error: {str(e)}"
+            "error": f"{type(e).__name__}: {str(e)}",
+            "detail": traceback.format_exc(),
         }
 
 
